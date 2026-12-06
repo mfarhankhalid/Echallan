@@ -3,11 +3,11 @@ import cv2
 from ultralytics import YOLO
 
 # Load your trained model
-model = YOLO("helmet-11x.pt")
+model = YOLO("D:\Echallan\helmet_detection\models\yolo11s.pt")
 
 # Change this to either an image path ("rider.jpg") or a video path ("traffic.mp4")
 # You can also use 0 for live webcam
-source = "rider.jpg"
+source = r"D:\Echallan\data\samples\test.mp4"
 
 # Common image extensions
 image_extensions = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tiff"}

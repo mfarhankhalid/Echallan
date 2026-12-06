@@ -1,0 +1,40 @@
+# ─── Python ─────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# ─── Model weights (large binaries — use GitHub Releases) ─
+*.pt
+*.pth
+*.onnx
+*.engine
+*.tflite
+*.mlmodel
+
+# ─── Ultralytics auto-generated output ──────────────────
+runs/
+outputs/
+settings.json
+
+# ─── Data: large / private media only ───────────────────
+data/local/*
+!data/local/.gitkeep
+
+# ─── IDE / editor ───────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ─── OS ─────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ─── Logs ───────────────────────────────────────────────
+*.log
