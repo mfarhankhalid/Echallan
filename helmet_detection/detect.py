@@ -16,7 +16,7 @@ def show_original_aspect(win_name, frame, max_width=1280):
     cv2.imshow(win_name, frame)
 
 model = YOLO(r"D:\Echallan\helmet_detection\models\helmet-11s.pt")
-source = r"D:\Echallan\data\samples\test.mp4"
+source = r"D:\Echallan\data\samples\output.jpg"
 
 image_extensions = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tiff"}
 ext = os.path.splitext(str(source))[1].lower()
