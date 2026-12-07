@@ -3,7 +3,7 @@ from ultralytics import YOLO
 
 model = YOLO(r"D:\Echallan\phone_detection\models\yolo11s.pt")
 
-source_path = r"D:\Echallan\data\samples\output.jpg"  # Works for both images and videos
+source_path = r"D:\Echallan\data\samples\test.mp4"  # Works for both images and videos
 
 results = model.predict(
     source=source_path,
