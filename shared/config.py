@@ -1,4 +1,8 @@
 
+<<<<<<< HEAD
+=======
+import os
+>>>>>>> 1af5106b977a6d162ad519cf5c4ad8d6c1bc4d56
 from pathlib import Path
 
 # ==========================================
@@ -7,14 +11,26 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+<<<<<<< HEAD
 # ==========================================
 # MODEL DIRECTORIES
 # ==========================================
+=======
+# Paths to models
+HELMET_MODEL_PATH = os.path.join(
+    BASE_DIR, "helmet_detection", "models", "best.pt"
+)
+
+PHONE_MODEL_PATH = os.path.join(
+    BASE_DIR, "phone_detection", "models", "yolo11s.pt"
+)
+>>>>>>> 1af5106b977a6d162ad519cf5c4ad8d6c1bc4d56
 
 HELMET_MODEL_DIR = BASE_DIR / "helmet_detection" / "models"
 
 PHONE_MODEL_DIR = BASE_DIR / "phone_detection" / "models"
 
+<<<<<<< HEAD
 # ==========================================
 # MODEL FILE PATHS
 # ==========================================
@@ -87,3 +103,8 @@ def validate_model_paths():
 
 if __name__ == "__main__":
     validate_model_paths()
+=======
+# Default settings for YOLO
+CONF_THRESHOLD = 0.4
+IOU_THRESHOLD = 0.5
+>>>>>>> 1af5106b977a6d162ad519cf5c4ad8d6c1bc4d56

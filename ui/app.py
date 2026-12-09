@@ -3,6 +3,14 @@ import streamlit as st
 from pathlib import Path
 from datetime import datetime
 import base64
+import textwrap
+import cv2
+import shutil
+
+from helmet_detection.detect import detect_helmet
+from phone_detection.detect import detect_phone
+from shared import config
+
 
 # ==========================================
 # PAGE CONFIGURATION
@@ -14,6 +22,7 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+
 
 # ==========================================
 # PROJECT PATHS
@@ -30,6 +39,7 @@ ECHALLAN_LOGO = ASSETS / "echallan_logo.png"
 
 EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
 
+
 # ==========================================
 # SESSION STATE
 # ==========================================
@@ -37,164 +47,488 @@ EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
 if "history" not in st.session_state:
     st.session_state.history = []
 
+if "last_detection" not in st.session_state:
+    st.session_state.last_detection = None
+
+
 # ==========================================
 # HELPER FUNCTIONS
 # ==========================================
 
 def get_image_base64(path):
+
     if path.exists():
         return base64.b64encode(
             path.read_bytes()
         ).decode("utf-8")
+
     return None
 
 
-def save_evidence(uploaded_file, detection, confidence, media_type):
+def render_html(content):
 
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    st.markdown(
+        textwrap.dedent(content).strip(),
+        unsafe_allow_html=True
+    )
 
-    safe_name = Path(uploaded_file.name).name
-    save_name = f"{timestamp}_{safe_name}"
 
-    save_path = EVIDENCE_DIR / save_name
+def create_combined_video(video_path, detections, output_path):
+    """
+    Combine helmet and phone detections into one annotated video.
+    """
 
-    save_path.write_bytes(uploaded_file.getvalue())
+    cap = cv2.VideoCapture(str(video_path))
 
-    record = {
-        "File": save_name,
-        "Type": media_type,
-        "Detection": detection,
-        "Confidence": f"{confidence:.2f}",
-        "Saved At": datetime.now().strftime(
-            "%d-%m-%Y %H:%M:%S"
-        ),
-        "Path": str(save_path)
-    }
+    if not cap.isOpened():
+        raise ValueError("Unable to open original video.")
 
-    st.session_state.history.append(record)
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-    return save_name
+    if fps <= 0:
+        fps = 25.0
 
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    writer = cv2.VideoWriter(
+        str(output_path),
+        cv2.VideoWriter_fourcc(*"mp4v"),
+        fps,
+        (width, height)
+    )
+
+    if not writer.isOpened():
+        cap.release()
+        raise ValueError("Unable to create combined annotated video.")
+
+    frame_detections = {}
+
+    for detection in detections:
+
+        frame_no = detection["frame"]
+
+        frame_detections.setdefault(
+            frame_no, []
+        ).append(detection)
+
+    frame_number = 0
+
+    try:
+
+        while True:
+
+            success, frame = cap.read()
+
+            if not success:
+                break
+
+            for detection in frame_detections.get(
+                frame_number, []
+            ):
+
+                x1, y1, x2, y2 = map(
+                    int, detection["box"]
+                )
+
+                label = detection["label"]
+                score = detection["conf"]
+
+                if label == "phone":
+
+                    color = (0, 0, 255)
+                    display_label = "Phone"
+
+                else:
+
+                    color = (0, 160, 0)
+
+                    display_label = (
+                        str(label)
+                        .replace("_", " ")
+                        .title()
+                    )
+
+                cv2.rectangle(
+                    frame,
+                    (x1, y1),
+                    (x2, y2),
+                    color,
+                    2
+                )
+
+                cv2.putText(
+                    frame,
+                    f"{display_label} {score:.2f}",
+                    (x1, max(y1 - 10, 20)),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.6,
+                    color,
+                    2
+                )
+
+            writer.write(frame)
+            frame_number += 1
+
+    finally:
+
+        cap.release()
+        writer.release()
+
+    return str(output_path)
+
+
+def get_detection_totals():
+
+    helmet_total = sum(
+        item.get("Helmet Detections", 0)
+        for item in st.session_state.history
+    )
+
+    phone_total = sum(
+        item.get("Phone Detections", 0)
+        for item in st.session_state.history
+    )
+
+    return helmet_total, phone_total
+
+
+# ==========================================
+# LOAD LOGOS
+# ==========================================
 
 challan_img = get_image_base64(ECHALLAN_LOGO)
+uni_img = get_image_base64(UNI_LOGO)
+
 
 # ==========================================
 # CUSTOM CSS
 # ==========================================
 
-st.markdown("""
+render_html("""
 <style>
 
-/* Main background */
+/* MAIN HEADER */
+
+[data-testid="stHeader"],
+.stAppHeader {
+    background-color: #f0faf3 !important;
+    box-shadow: none !important;
+}
+
+[data-testid="stToolbar"] {
+    visibility: visible !important;
+    opacity: 1 !important;
+}
+
+[data-testid="stAppDeployButton"],
+[data-testid="stMainMenu"],
+#MainMenu,
+footer {
+    display: none !important;
+}
+
+[data-testid="stDecoration"] {
+    display: none !important;
+}
+
+/* MAIN BACKGROUND */
 
 .stApp {
-    background-color: #f5faf6;
-    color: #20392a;
+    background-color: #f0faf3 !important;
+    color: #173d29 !important;
 }
 
 .stMainBlockContainer {
     max-width: 1400px;
     padding-top: 1.5rem;
-}
-
-/* Watermark */
-
-.stApp::before {
-    content: "";
-    position: fixed;
-    width: 470px;
-    height: 470px;
-    top: 53%;
-    left: 60%;
-    transform: translate(-50%, -50%);
-    background-repeat: no-repeat;
-    background-position: center;
-    background-size: contain;
-    opacity: 0.08;
-    pointer-events: none;
-    z-index: 0;
-}
-
-/* Content layering */
-
-.stMainBlockContainer {
     position: relative;
     z-index: 1;
 }
 
-/* Sidebar */
+/* SIDEBAR */
 
 [data-testid="stSidebar"] {
-    background-color: #e8f3eb;
-    border-right: 1px solid #c6dccb;
+    display: block !important;
+    visibility: visible !important;
+    background-color: #e0f3e5 !important;
+    border-right: 1px solid #b9d8c2;
 }
 
 [data-testid="stSidebar"] h1,
 [data-testid="stSidebar"] h2,
 [data-testid="stSidebar"] h3,
 [data-testid="stSidebar"] p,
-[data-testid="stSidebar"] label {
-    color: #17472c !important;
+[data-testid="stSidebar"] label,
+[data-testid="stSidebar"] span {
+    color: #123e25 !important;
+    font-weight: 700 !important;
 }
 
-/* Headings */
+[data-testid="stSidebar"] label {
+    font-size: 15px !important;
+    font-weight: 900 !important;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] p {
+    color: #104c2b !important;
+    font-weight: 800 !important;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label {
+    background: #ffffff !important;
+    border: 1px solid #b6d9c0 !important;
+    border-radius: 9px !important;
+    padding: 8px 10px !important;
+    margin-bottom: 6px !important;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked) {
+    background: #c7ecd2 !important;
+    border: 2px solid #16834a !important;
+}
+
+[data-testid="stSidebar"] [data-baseweb="select"] > div {
+    background-color: #ffffff !important;
+    border: 2px solid #16834a !important;
+    border-radius: 10px !important;
+    min-height: 44px !important;
+}
+
+[data-testid="stSidebar"] [data-baseweb="select"] span {
+    color: #104c2b !important;
+    font-weight: 850 !important;
+}
+
+[data-testid="stSidebarCollapseButton"] button,
+[data-testid="stSidebarCollapsedControl"] button {
+    background-color: #147a43 !important;
+    border: 2px solid white !important;
+    border-radius: 12px !important;
+    width: 48px !important;
+    height: 48px !important;
+}
+
+[data-testid="stSidebarCollapseButton"] button svg,
+[data-testid="stSidebarCollapsedControl"] button svg {
+    color: white !important;
+    fill: white !important;
+    stroke: white !important;
+}
+
+/* WATERMARK */
+
+.stApp::before {
+    content: "";
+    position: fixed;
+    width: 520px;
+    height: 520px;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: contain;
+    opacity: 0.075;
+    pointer-events: none;
+    z-index: 0;
+}
+
+/* GENERAL TEXT */
+
+.stApp p,
+.stApp li,
+.stApp label {
+    color: #263f30 !important;
+    font-weight: 600;
+}
 
 h1, h2, h3, h4 {
-    color: #145c35 !important;
+    color: #105d35 !important;
+    font-weight: 800 !important;
 }
 
-/* Text */
-
-p, li, label {
-    color: #263d2e;
+[data-testid="stCaptionContainer"] {
+    color: #405b49 !important;
 }
 
-/* Input fields */
+/* HEADER TITLE */
 
-div[data-baseweb="select"] > div {
-    background-color: #ffffff !important;
-    color: #173d28 !important;
+.main-title {
+    text-align: center;
+    font-size: 46px;
+    font-weight: 900;
+    letter-spacing: 5px;
+    color: #126438;
+    text-shadow: 1px 2px 3px rgba(20,80,40,0.12);
+    margin-bottom: 5px;
 }
 
-/* File uploader */
+.main-subtitle {
+    text-align: center;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: #456d53;
+}
+
+/* LOGOS */
+
+.uni-logo img,
+.header-logo img {
+    width: 100px;
+    height: 100px;
+    object-fit: contain;
+    animation: universitySpin 18s linear infinite;
+    transform-style: preserve-3d;
+}
+
+.uni-logo img {
+    opacity: 0.65;
+}
+
+@keyframes universitySpin {
+    from { transform: rotateY(0deg); }
+    to { transform: rotateY(360deg); }
+}
+
+/* FILE UPLOADER */
 
 [data-testid="stFileUploader"] {
-    background-color: #ffffff;
-    border: 2px dashed #27834b;
-    border-radius: 12px;
-    padding: 15px;
+    background: linear-gradient(
+        135deg,
+        #e0f6e7,
+        #c9efd5
+    ) !important;
+    border: 2px dashed #16834a !important;
+    border-radius: 16px !important;
+    padding: 20px !important;
 }
 
-[data-testid="stFileUploader"] * {
-    color: #203c2b !important;
+[data-testid="stFileUploaderDropzone"] {
+    background: linear-gradient(
+        135deg,
+        #d5f2df,
+        #bce9ca
+    ) !important;
+    border: 2px dashed #16834a !important;
+    border-radius: 13px !important;
+    min-height: 145px !important;
 }
 
-/* Buttons */
+[data-testid="stFileUploader"] p,
+[data-testid="stFileUploader"] span,
+[data-testid="stFileUploader"] small {
+    color: #104c2b !important;
+    opacity: 1 !important;
+    font-weight: 700 !important;
+}
+
+[data-testid="stFileUploaderDropzone"] button {
+    background-color: #147a43 !important;
+    color: white !important;
+    border: 2px solid #0e6335 !important;
+    border-radius: 9px !important;
+    font-weight: 800 !important;
+}
+
+/* BUTTONS */
 
 .stButton > button,
 .stDownloadButton > button {
-    background-color: #147a43 !important;
+    background-color: #16834a !important;
     color: #ffffff !important;
     border: 1px solid #106637 !important;
-    border-radius: 9px;
-    min-height: 42px;
-    font-weight: 700;
+    border-radius: 9px !important;
+    min-height: 44px !important;
+    font-weight: 800 !important;
+}
+
+.stButton > button p,
+.stDownloadButton > button p {
+    color: white !important;
 }
 
 .stButton > button:hover,
 .stDownloadButton > button:hover {
-    background-color: #0d5d32 !important;
-    color: #ffffff !important;
+    background-color: #0d6336 !important;
+    transform: translateY(-2px);
 }
 
-/* Metrics */
+/* DASHBOARD CARDS */
+
+.dashboard-card {
+    background-color: #ffffff;
+    border: 1px solid #c8dfcf;
+    border-left: 5px solid #27834b;
+    border-radius: 14px;
+    padding: 20px;
+    min-height: 125px;
+    box-shadow: 0 3px 10px rgba(20,70,40,0.07);
+}
+
+.dashboard-card h4 {
+    color: #104c2b !important;
+    font-weight: 800 !important;
+    margin: 0 0 12px 0;
+    font-size: 17px;
+}
+
+.dashboard-number {
+    font-size: 25px;
+    font-weight: 800;
+    color: #08743c !important;
+}
+
+.dashboard-description {
+    font-size: 13px;
+    color: #344b3b !important;
+    font-weight: 600;
+}
+
+/* RESULT CARDS */
+
+.result-card {
+    background-color: #ffffff;
+    border: 1px solid #c8dfcf;
+    border-left: 6px solid #27834b;
+    border-radius: 12px;
+    padding: 20px;
+    min-height: 155px;
+    box-shadow: 0 3px 10px rgba(20,70,40,0.07);
+}
+
+.result-card h4 {
+    color: #104c2b !important;
+    font-size: 20px;
+    font-weight: 800 !important;
+    margin-bottom: 15px;
+}
+
+.result-status {
+    color: #104c2b !important;
+    font-size: 16px;
+    font-weight: 800 !important;
+    margin-bottom: 10px;
+}
+
+.result-note {
+    color: #263f30 !important;
+    font-size: 14px;
+    line-height: 1.6;
+    font-weight: 600;
+}
+
+/* METRICS */
 
 [data-testid="stMetric"] {
-    background-color: #ffffff;
-    border: 1px solid #cbded0;
+    background-color: #ffffff !important;
+    border: 1px solid #c5dfcc;
     border-radius: 12px;
     padding: 16px;
-    box-shadow: 0 2px 8px rgba(20, 70, 40, 0.05);
+    box-shadow: 0 3px 10px rgba(20,70,40,0.07);
 }
 
 [data-testid="stMetricLabel"],
@@ -202,68 +536,7 @@ div[data-baseweb="select"] > div {
     color: #17472c !important;
 }
 
-/* Dashboard cards */
-
-.dashboard-card {
-    background-color: #ffffff;
-    border: 1px solid #cbded0;
-    border-left: 5px solid #27834b;
-    border-radius: 12px;
-    padding: 20px;
-    min-height: 125px;
-    box-shadow: 0 3px 10px rgba(20, 70, 40, 0.06);
-}
-
-.dashboard-card h4 {
-    color: #145c35 !important;
-    margin: 0 0 12px 0;
-    font-size: 17px;
-}
-
-.dashboard-number {
-    font-size: 25px;
-    font-weight: bold;
-    color: #147a43;
-}
-
-.dashboard-description {
-    font-size: 13px;
-    color: #52685a;
-}
-
-/* Detection cards */
-
-.result-card {
-    background-color: #ffffff;
-    border: 1px solid #cbded0;
-    border-left: 6px solid #27834b;
-    border-radius: 12px;
-    padding: 20px;
-    min-height: 155px;
-    box-shadow: 0 3px 10px rgba(20, 70, 40, 0.06);
-}
-
-.result-card h4 {
-    color: #145c35 !important;
-    font-size: 20px;
-    margin-top: 0;
-    margin-bottom: 15px;
-}
-
-.result-status {
-    color: #145c35 !important;
-    font-size: 16px;
-    font-weight: bold;
-    margin-bottom: 10px;
-}
-
-.result-note {
-    color: #354d3d !important;
-    font-size: 14px;
-    line-height: 1.6;
-}
-
-/* Alerts */
+/* ALERTS */
 
 [data-testid="stAlert"] {
     border-radius: 10px;
@@ -271,20 +544,23 @@ div[data-baseweb="select"] > div {
 
 [data-testid="stAlert"] p {
     color: #263d2e !important;
+    font-weight: 700 !important;
 }
 
-/* Footer */
+/* FOOTER */
 
 .footer {
     text-align: center;
-    color: #354d3d;
+    color: #294b36;
     padding: 25px;
     border-top: 1px solid #cbded0;
     margin-top: 30px;
+    font-weight: 600;
 }
 
 </style>
-""", unsafe_allow_html=True)
+""")
+
 
 # ==========================================
 # APPLY WATERMARK
@@ -292,14 +568,15 @@ div[data-baseweb="select"] > div {
 
 if challan_img:
 
-    st.markdown(f"""
+    render_html(f"""
     <style>
     .stApp::before {{
         background-image:
         url("data:image/png;base64,{challan_img}");
     }}
     </style>
-    """, unsafe_allow_html=True)
+    """)
+
 
 # ==========================================
 # HEADER
@@ -309,33 +586,46 @@ col1, col2, col3 = st.columns([1, 4, 1])
 
 with col1:
 
-    if UNI_LOGO.exists():
-        st.image(str(UNI_LOGO), width=100)
+    if uni_img:
+
+        render_html(f"""
+        <div class="uni-logo">
+            <img src="data:image/jpeg;base64,{uni_img}">
+        </div>
+        """)
+
     else:
+
         st.caption("University Logo")
+
 
 with col2:
 
-    st.markdown(
-        "<h1 style='text-align:center;'>E-CHALLAN</h1>",
-        unsafe_allow_html=True
-    )
+    render_html("""
+    <div class="main-title">E-CHALLAN</div>
+    <div class="main-subtitle">
+        SMART TRAFFIC MANAGEMENT SYSTEM
+    </div>
+    """)
 
-    st.markdown(
-        "<p style='text-align:center;'>"
-        "SMART TRAFFIC MANAGEMENT SYSTEM"
-        "</p>",
-        unsafe_allow_html=True
-    )
 
 with col3:
 
-    if ECHALLAN_LOGO.exists():
-        st.image(str(ECHALLAN_LOGO), width=100)
+    if challan_img:
+
+        render_html(f"""
+        <div class="header-logo">
+            <img src="data:image/png;base64,{challan_img}">
+        </div>
+        """)
+
     else:
+
         st.caption("E-Challan Logo")
 
+
 st.divider()
+
 
 # ==========================================
 # SIDEBAR NAVIGATION
@@ -347,7 +637,6 @@ st.sidebar.markdown(
 )
 
 st.sidebar.caption("Traffic Management System")
-
 st.sidebar.divider()
 
 page = st.sidebar.radio(
@@ -362,6 +651,7 @@ page = st.sidebar.radio(
 )
 
 st.sidebar.divider()
+
 
 # ==========================================
 # DETECTION SETTINGS
@@ -388,16 +678,18 @@ confidence = st.sidebar.slider(
 
 media_type = st.sidebar.radio(
     "Input Type",
-    ["Image", "Video"]
+    ["Image", "Video"],
+    index=1
 )
 
 st.sidebar.divider()
 
-st.sidebar.success("UI System Ready")
+st.sidebar.success("AI Models Connected")
 
 st.sidebar.caption(
-    "AI models are awaiting integration."
+    "Helmet threshold: 0.40 | Phone threshold: 0.15"
 )
+
 
 # ==========================================
 # DASHBOARD
@@ -413,62 +705,64 @@ if page == "Dashboard":
 
     total_evidence = len(st.session_state.history)
 
+    helmet_total, phone_total = get_detection_totals()
+
+    total_violations = helmet_total + phone_total
+
     st.markdown("### Traffic Overview")
 
     col1, col2, col3, col4 = st.columns(4)
 
     with col1:
 
-        st.markdown(f"""
+        render_html(f"""
         <div class="dashboard-card">
             <h4>Total Evidence</h4>
             <div class="dashboard-number">{total_evidence}</div>
             <div class="dashboard-description">
-                Uploaded and saved files
+                Processed and saved videos
             </div>
         </div>
-        """, unsafe_allow_html=True)
+        """)
 
     with col2:
 
-        st.markdown("""
+        render_html(f"""
         <div class="dashboard-card">
-            <h4>Helmet Violations</h4>
-            <div class="dashboard-number">Awaiting AI</div>
+            <h4>Helmet Detections</h4>
+            <div class="dashboard-number">{helmet_total}</div>
             <div class="dashboard-description">
-                Model integration pending
+                Helmet model detections
             </div>
         </div>
-        """, unsafe_allow_html=True)
+        """)
 
     with col3:
 
-        st.markdown("""
+        render_html(f"""
         <div class="dashboard-card">
-            <h4>Phone Violations</h4>
-            <div class="dashboard-number">Awaiting AI</div>
+            <h4>Phone Detections</h4>
+            <div class="dashboard-number">{phone_total}</div>
             <div class="dashboard-description">
-                Model integration pending
+                Mobile phone detections
             </div>
         </div>
-        """, unsafe_allow_html=True)
+        """)
 
     with col4:
 
-        st.markdown("""
+        render_html(f"""
         <div class="dashboard-card">
-            <h4>Total Violations</h4>
-            <div class="dashboard-number">Awaiting AI</div>
+            <h4>Total Detections</h4>
+            <div class="dashboard-number">{total_violations}</div>
             <div class="dashboard-description">
-                Actual results pending
+                Combined model detections
             </div>
         </div>
-        """, unsafe_allow_html=True)
+        """)
 
     st.write("")
     st.divider()
-
-    # Recent Evidence
 
     st.subheader("Recent Evidence")
 
@@ -480,7 +774,9 @@ if page == "Dashboard":
                 for key, value in item.items()
                 if key != "Path"
             }
-            for item in reversed(st.session_state.history[-5:])
+            for item in reversed(
+                st.session_state.history[-5:]
+            )
         ]
 
         st.dataframe(
@@ -493,12 +789,10 @@ if page == "Dashboard":
 
         st.info(
             "No evidence available yet. "
-            "Upload an image or video from Detection Workspace."
+            "Upload a video from Detection Workspace."
         )
 
     st.divider()
-
-    # Module Status
 
     st.subheader("Detection Modules Status")
 
@@ -506,31 +800,32 @@ if page == "Dashboard":
 
     with module1:
 
-        st.markdown("""
+        render_html("""
         <div class="result-card">
             <h4>Helmet Detection</h4>
             <div class="result-status">
-                Waiting for model integration
+                Model Connected
             </div>
             <div class="result-note">
-                Responsible for checking helmet compliance.
+                Checks helmet compliance in traffic videos.
             </div>
         </div>
-        """, unsafe_allow_html=True)
+        """)
 
     with module2:
 
-        st.markdown("""
+        render_html("""
         <div class="result-card">
             <h4>Mobile Phone Detection</h4>
             <div class="result-status">
-                Waiting for model integration
+                Model Connected
             </div>
             <div class="result-note">
-                Responsible for checking mobile phone use.
+                Detects mobile phones in traffic videos.
             </div>
         </div>
-        """, unsafe_allow_html=True)
+        """)
+
 
 # ==========================================
 # DETECTION WORKSPACE
@@ -541,15 +836,14 @@ elif page == "Detection Workspace":
     st.title("Detection Workspace")
 
     st.caption(
-        "Upload traffic images or videos for analysis."
+        "Upload traffic videos for helmet and mobile phone detection."
     )
 
-    if media_type == "Image":
+    if media_type != "Video":
 
-        uploaded_file = st.file_uploader(
-            "Choose Traffic Image",
-            type=["jpg", "jpeg", "png"],
-            key="image_upload"
+        st.info(
+            "Video detection is currently enabled. "
+            "Please select Video from Detection Settings."
         )
 
     else:
@@ -560,133 +854,306 @@ elif page == "Detection Workspace":
             key="video_upload"
         )
 
-    if uploaded_file:
+        if uploaded_file:
 
-        st.success("Media uploaded successfully!")
+            st.success("Video uploaded successfully!")
 
-        file_bytes = uploaded_file.getvalue()
+            file_bytes = uploaded_file.getvalue()
 
-        preview_col, settings_col = st.columns([3, 2])
+            preview_col, settings_col = st.columns([3, 2])
 
-        with preview_col:
+            with preview_col:
 
-            st.subheader("Media Preview")
-
-            if media_type == "Image":
-
-                st.image(
-                    file_bytes,
-                    use_container_width=True
-                )
-
-            else:
+                st.subheader("Original Video")
 
                 st.video(file_bytes)
 
-        with settings_col:
+            with settings_col:
 
-            st.subheader("Selected Settings")
+                st.subheader("Selected Settings")
 
-            st.write("Detection:", detection_type)
+                st.write("Detection:", detection_type)
+                st.write("Input Type:", "Video")
+                st.write("File Name:", uploaded_file.name)
 
-            st.write(
-                "Confidence:",
-                f"{confidence * 100:.0f}%"
-            )
+                st.write(
+                    "Helmet confidence: 0.40"
+                )
 
-            st.write("Input Type:", media_type)
+                st.write(
+                    "Phone confidence: 0.15"
+                )
 
-            st.write("File Name:", uploaded_file.name)
+                st.download_button(
+                    "Download Original Video",
+                    data=file_bytes,
+                    file_name=uploaded_file.name,
+                    mime=uploaded_file.type or "video/mp4",
+                    use_container_width=True
+                )
 
-            st.download_button(
-                "Download Original Media",
-                data=file_bytes,
-                file_name=uploaded_file.name,
-                mime=uploaded_file.type or "application/octet-stream",
+            st.divider()
+
+            st.subheader("AI Detection")
+
+            if st.button(
+                "Run AI Detection",
                 use_container_width=True
+            ):
+
+                timestamp = datetime.now().strftime(
+                    "%Y%m%d_%H%M%S_%f"
+                )
+
+                safe_name = Path(
+                    uploaded_file.name
+                ).name
+
+                input_path = (
+                    EVIDENCE_DIR
+                    / f"{timestamp}_{safe_name}"
+                )
+
+                input_path.write_bytes(file_bytes)
+
+                try:
+
+                    with st.spinner(
+                        "AI models are processing your video. Please wait..."
+                    ):
+
+                        all_detections = []
+
+                        helmet_count = 0
+                        phone_count = 0
+
+                        helmet_result = None
+                        phone_result = None
+
+                        # HELMET DETECTION
+
+                        if detection_type in [
+                            "Helmet Detection",
+                            "Both"
+                        ]:
+
+                            st.write(
+                                "Running Helmet Detection..."
+                            )
+
+                            helmet_result = detect_helmet(
+                                input_path,
+                                conf=0.4
+                            )
+
+                            helmet_detections = (
+                                helmet_result["detections"]
+                            )
+
+                            helmet_count = len(
+                                helmet_detections
+                            )
+
+                            all_detections.extend(
+                                helmet_detections
+                            )
+
+                        # PHONE DETECTION
+
+                        if detection_type in [
+                            "Phone Detection",
+                            "Both"
+                        ]:
+
+                            st.write(
+                                "Running Phone Detection..."
+                            )
+
+                            phone_result = detect_phone(
+                                input_path,
+                                conf=0.15
+                            )
+
+                            phone_detections = (
+                                phone_result["detections"]
+                            )
+
+                            phone_count = len(
+                                phone_detections
+                            )
+
+                            all_detections.extend(
+                                phone_detections
+                            )
+
+                        # OUTPUT VIDEO
+
+                        if detection_type == "Both":
+
+                            annotated_path = (
+                                EVIDENCE_DIR
+                                / f"{timestamp}_combined_annotated.mp4"
+                            )
+
+                            create_combined_video(
+                                input_path,
+                                all_detections,
+                                annotated_path
+                            )
+
+                            total_frames = max(
+                                helmet_result["total_frames"],
+                                phone_result["total_frames"]
+                            )
+
+                        elif detection_type == "Helmet Detection":
+
+                            source_output = Path(
+                                helmet_result["annotated_video"]
+                            )
+
+                            annotated_path = (
+                                EVIDENCE_DIR
+                                / f"{timestamp}_helmet_annotated.mp4"
+                            )
+
+                            shutil.copy2(
+                                source_output,
+                                annotated_path
+                            )
+
+                            total_frames = (
+                                helmet_result["total_frames"]
+                            )
+
+                        else:
+
+                            source_output = Path(
+                                phone_result["annotated_video"]
+                            )
+
+                            annotated_path = (
+                                EVIDENCE_DIR
+                                / f"{timestamp}_phone_annotated.mp4"
+                            )
+
+                            shutil.copy2(
+                                source_output,
+                                annotated_path
+                            )
+
+                            total_frames = (
+                                phone_result["total_frames"]
+                            )
+
+                        # SAVE HISTORY RECORD
+
+                        record = {
+                            "File": annotated_path.name,
+                            "Type": "Video",
+                            "Detection": detection_type,
+                            "Confidence": (
+                                "Helmet: 0.40 | Phone: 0.15"
+                            ),
+                            "Helmet Detections": helmet_count,
+                            "Phone Detections": phone_count,
+                            "Total Frames": total_frames,
+                            "Saved At": datetime.now().strftime(
+                                "%d-%m-%Y %H:%M:%S"
+                            ),
+                            "Path": str(annotated_path)
+                        }
+
+                        st.session_state.history.append(
+                            record
+                        )
+
+                        st.session_state.last_detection = {
+                            "video_path": str(annotated_path),
+                            "helmet_count": helmet_count,
+                            "phone_count": phone_count,
+                            "total_frames": total_frames,
+                            "detection_type": detection_type,
+                            "input_name": uploaded_file.name
+                        }
+
+                    st.success(
+                        "Video detection completed successfully!"
+                    )
+
+                except Exception as error:
+
+                    st.error(
+                        f"Detection failed: {error}"
+                    )
+
+            # DISPLAY RESULTS
+
+            last_result = st.session_state.last_detection
+
+            if (
+                last_result
+                and last_result["input_name"] == uploaded_file.name
+                and last_result["detection_type"] == detection_type
+            ):
+
+                result_path = Path(
+                    last_result["video_path"]
+                )
+
+                if result_path.exists():
+
+                    st.divider()
+
+                    st.subheader(
+                        "AI Detection Results"
+                    )
+
+                    st.success(
+                        "Annotated video is ready."
+                    )
+
+                    st.video(
+                        str(result_path)
+                    )
+
+                    metric1, metric2, metric3 = st.columns(3)
+
+                    metric1.metric(
+                        "Helmet Detections",
+                        last_result["helmet_count"]
+                    )
+
+                    metric2.metric(
+                        "Phone Detections",
+                        last_result["phone_count"]
+                    )
+
+                    metric3.metric(
+                        "Total Frames",
+                        last_result["total_frames"]
+                    )
+
+                    st.download_button(
+                        "Download Annotated Video",
+                        data=result_path.read_bytes(),
+                        file_name=result_path.name,
+                        mime="video/mp4",
+                        use_container_width=True
+                    )
+
+                else:
+
+                    st.warning(
+                        "The annotated video file could not be found."
+                    )
+
+        else:
+
+            st.info(
+                "Please upload a traffic video to begin detection."
             )
 
-        st.divider()
-
-        # Evidence Management
-
-        st.subheader("Evidence Management")
-
-        if st.button(
-            "Save Uploaded Evidence",
-            use_container_width=True
-        ):
-
-            saved_name = save_evidence(
-                uploaded_file,
-                detection_type,
-                confidence,
-                media_type
-            )
-
-            st.success(
-                f"Evidence saved successfully: {saved_name}"
-            )
-
-        st.divider()
-
-        # AI Results
-
-        st.subheader("AI Detection Results")
-
-        helmet_status = (
-            "Waiting for model integration"
-            if detection_type in ["Helmet Detection", "Both"]
-            else "Not selected"
-        )
-
-        phone_status = (
-            "Waiting for model integration"
-            if detection_type in ["Phone Detection", "Both"]
-            else "Not selected"
-        )
-
-        result_col1, result_col2 = st.columns(2)
-
-        with result_col1:
-
-            st.markdown(
-                f"""<div class="result-card">
-<h4>Helmet Detection</h4>
-<div class="result-status">{helmet_status}</div>
-<div class="result-note">
-Checks whether the rider is wearing a helmet.
-Actual detection will appear after model integration.
-</div>
-</div>""",
-                unsafe_allow_html=True
-            )
-
-        with result_col2:
-
-            st.markdown(
-                f"""<div class="result-card">
-<h4>Mobile Phone Detection</h4>
-<div class="result-status">{phone_status}</div>
-<div class="result-note">
-Checks whether the rider is using a mobile phone.
-Actual detection will appear after model integration.
-</div>
-</div>""",
-                unsafe_allow_html=True
-            )
-
-        st.warning(
-            "AI detection is not connected yet. "
-            "These panels show module status only. "
-            "No actual violation result has been generated."
-        )
-
-    else:
-
-        st.info(
-            "Please upload a traffic image or video to begin."
-        )
 
 # ==========================================
 # EVIDENCE HISTORY
@@ -708,7 +1175,9 @@ elif page == "Evidence History":
                 for key, value in item.items()
                 if key != "Path"
             }
-            for item in reversed(st.session_state.history)
+            for item in reversed(
+                st.session_state.history
+            )
         ]
 
         st.dataframe(
@@ -725,7 +1194,9 @@ elif page == "Evidence History":
             reversed(st.session_state.history)
         ):
 
-            evidence_path = Path(item["Path"])
+            evidence_path = Path(
+                item["Path"]
+            )
 
             if evidence_path.exists():
 
@@ -733,15 +1204,23 @@ elif page == "Evidence History":
                     label=f"Download {item['File']}",
                     data=evidence_path.read_bytes(),
                     file_name=item["File"],
-                    key=f"download_{index}"
+                    key=f"download_{index}",
+                    use_container_width=True
+                )
+
+            else:
+
+                st.warning(
+                    f"File not found: {item['File']}"
                 )
 
     else:
 
         st.info(
             "No evidence saved yet. "
-            "Go to Detection Workspace to upload media."
+            "Go to Detection Workspace to upload a video."
         )
+
 
 # ==========================================
 # ABOUT PROJECT
@@ -764,8 +1243,8 @@ elif page == "About Project":
     st.markdown("""
     - **Helmet Detection:** Identifies helmet non-compliance.
     - **Phone Detection:** Identifies mobile phone use.
-    - **User Interface:** Provides media upload and result review.
-    - **Evidence Management:** Saves uploaded media for review.
+    - **User Interface:** Provides video upload and result review.
+    - **Evidence Management:** Saves annotated videos for review.
     """)
 
     st.divider()
@@ -778,15 +1257,18 @@ elif page == "About Project":
         "**Muhammad Farhan Khalid:** Helmet Detection"
     )
 
-    st.write("**Laiyba Tariq:** Phone Detection")
+    st.write(
+        "**Laiyba Tariq:** Phone Detection"
+    )
 
     st.divider()
 
     st.subheader("Technologies")
 
     st.write(
-        "Python | Streamlit | YOLO | Computer Vision"
+        "Python | Streamlit | YOLO | OpenCV | Computer Vision"
     )
+
 
 # ==========================================
 # FOOTER
@@ -794,7 +1276,7 @@ elif page == "About Project":
 
 st.divider()
 
-st.markdown("""
+render_html("""
 <div class="footer">
     <b>E-Challan Smart Traffic Management System</b>
     <br>
@@ -802,4 +1284,4 @@ st.markdown("""
     <br>
     <small>Academic Project</small>
 </div>
-""", unsafe_allow_html=True)
+""")
