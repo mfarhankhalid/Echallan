@@ -1,22 +1,89 @@
-import os
+
 from pathlib import Path
 
-# Get the main project folder
+# ==========================================
+# PROJECT ROOT DIRECTORY
+# ==========================================
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Paths to models
-HELMET_MODEL_PATH = os.path.join(BASE_DIR, "helmet_detection", "models", "helmet-11s.pt")
-PHONE_MODEL_PATH = os.path.join(BASE_DIR, "phone_detection", "models", "phone_best.pt")
+# ==========================================
+# MODEL DIRECTORIES
+# ==========================================
 
-# Folders
-SAMPLES_DIR = os.path.join(BASE_DIR, "data", "samples")
-LOCAL_DATA_DIR = os.path.join(BASE_DIR, "data", "local")
-OUTPUT_DIR = os.path.join(BASE_DIR, "outputs")
+HELMET_MODEL_DIR = BASE_DIR / "helmet_detection" / "models"
 
-# Make sure outputs folder exists
-if not os.path.exists(OUTPUT_DIR):
-    os.makedirs(OUTPUT_DIR)
+PHONE_MODEL_DIR = BASE_DIR / "phone_detection" / "models"
 
-# Default settings for YOLO
-CONF_THRESHOLD = 0.4
-IOU_THRESHOLD = 0.5
+# ==========================================
+# MODEL FILE PATHS
+# ==========================================
+
+HELMET_MODEL_PATH = HELMET_MODEL_DIR / "best.pt"
+
+PHONE_MODEL_PATH = PHONE_MODEL_DIR / "yolo11s.pt"
+
+# ==========================================
+# DATA DIRECTORIES
+# ==========================================
+
+DATA_DIR = BASE_DIR / "data"
+
+SAMPLE_DIR = DATA_DIR / "samples"
+
+# ==========================================
+# OUTPUT DIRECTORIES
+# ==========================================
+
+OUTPUT_DIR = BASE_DIR / "outputs"
+
+HELMET_OUTPUT_DIR = OUTPUT_DIR / "helmet"
+
+PHONE_OUTPUT_DIR = OUTPUT_DIR / "phone"
+
+# ==========================================
+# DETECTION SETTINGS
+# ==========================================
+
+HELMET_CONFIDENCE = 0.40
+IMAGE_SIZE = 640
+
+PHONE_CONFIDENCE = 0.15
+PHONE_IMAGE_SIZE = 1280
+
+
+
+# ==========================================
+# DIRECTORY INITIALIZATION
+# ==========================================
+
+for directory in [
+    OUTPUT_DIR,
+    HELMET_OUTPUT_DIR,
+    PHONE_OUTPUT_DIR
+]:
+    directory.mkdir(parents=True, exist_ok=True)
+
+
+# ==========================================
+# MODEL VALIDATION
+# ==========================================
+
+def validate_model_paths():
+
+    models = {
+        "Helmet Model": HELMET_MODEL_PATH,
+        "Phone Model": PHONE_MODEL_PATH
+    }
+
+    for name, path in models.items():
+
+        if path.exists():
+            print(f"[OK] {name}: {path}")
+
+        else:
+            print(f"[ERROR] {name} not found: {path}")
+
+
+if __name__ == "__main__":
+    validate_model_paths()

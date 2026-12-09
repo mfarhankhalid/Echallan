@@ -1,54 +1,98 @@
-import os
-import cv2
+
+from pathlib import Path
+from functools import lru_cache
+
 from ultralytics import YOLO
 
-def show_original_aspect(win_name, frame, max_width=1280):
-    h, w = frame.shape[:2]
-    cv2.namedWindow(win_name, cv2.WINDOW_NORMAL)
-    
-    # Scale down display window proportionally only if larger than screen
-    if w > max_width:
-        scale = max_width / w
-        cv2.resizeWindow(win_name, int(w * scale), int(h * scale))
-    else:
-        cv2.resizeWindow(win_name, w, h)
-        
-    cv2.imshow(win_name, frame)
+from shared.config import (
+    HELMET_MODEL_PATH,
+    HELMET_CONFIDENCE,
+    IMAGE_SIZE
+)
 
-model = YOLO(r"D:\Echallan\helmet_detection\models\best.pt")
-source = r"D:\Echallan\data\samples\output.jpg"
 
-image_extensions = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tiff"}
-ext = os.path.splitext(str(source))[1].lower()
+# ==========================================
+# LOAD HELMET MODEL
+# ==========================================
 
-if ext in image_extensions:
-    # --- IMAGE MODE ---
-    results = model.predict(source=source, conf=0.4, save=True)
-    
-    for box in results[0].boxes:
-        label = results[0].names[int(box.cls)]
-        conf = round(float(box.conf), 2)
-        print(f"Detected: {label} ({conf})")
+@lru_cache(maxsize=1)
+def load_helmet_model():
 
-    annotated_img = results[0].plot()
-    show_original_aspect("Helmet Detection - Image", annotated_img)
-    cv2.waitKey(0)
-    cv2.destroyAllWindows()
+    model_path = Path(HELMET_MODEL_PATH)
 
-else:
-    # --- VIDEO / WEBCAM MODE ---
-    results = model.predict(source=source, conf=0.4, save=True, stream=True)
-    
-    for frame_idx, r in enumerate(results):
-        for box in r.boxes:
-            label = r.names[int(box.cls)]
-            conf = round(float(box.conf), 2)
-            print(f"[Frame {frame_idx}] Detected: {label} ({conf})")
+    if not model_path.is_file():
+        raise FileNotFoundError(
+            f"Helmet model not found: {model_path}"
+        )
 
-        annotated_frame = r.plot()
-        show_original_aspect("Helmet Detection - Video", annotated_frame)
-        
-        if cv2.waitKey(1) & 0xFF == ord("q"):
-            break
+    return YOLO(str(model_path))
 
-    cv2.destroyAllWindows()
+
+# ==========================================
+# HELMET DETECTION FUNCTION
+# ==========================================
+
+def detect_helmet(
+    source_path,
+    conf=HELMET_CONFIDENCE,
+    imgsz=IMAGE_SIZE
+):
+    """
+    Detect helmet-related objects in an image or video.
+
+    Returns one dictionary per processed frame.
+
+    Each dictionary contains:
+        source
+        frame_index
+        detections
+        annotated_frame
+    """
+
+    source_path = Path(source_path)
+
+    if not source_path.is_file():
+        raise FileNotFoundError(
+            f"Input file not found: {source_path}"
+        )
+
+    model = load_helmet_model()
+
+    results = model.predict(
+        source=str(source_path),
+        conf=conf,
+        imgsz=imgsz,
+        save=False,
+        stream=True
+    )
+
+    for frame_idx, result in enumerate(results):
+
+        detections = []
+
+        if result.boxes is not None:
+
+            for box in result.boxes:
+
+                class_id = int(box.cls[0])
+
+                detection = {
+                    "class_id": class_id,
+                    "label": result.names[class_id],
+                    "confidence": round(
+                        float(box.conf[0]), 4
+                    ),
+                    "bbox": [
+                        round(float(value), 2)
+                        for value in box.xyxy[0].tolist()
+                    ]
+                }
+
+                detections.append(detection)
+
+        yield {
+            "source": str(source_path),
+            "frame_index": frame_idx,
+            "detections": detections,
+            "annotated_frame": result.plot()
+        }
