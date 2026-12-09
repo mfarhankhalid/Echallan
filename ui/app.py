@@ -37,18 +37,15 @@ if "history" not in st.session_state:
     st.session_state.history = []
 
 # ==========================================
-# IMAGE FUNCTION
+# WATERMARK IMAGE
 # ==========================================
 
-def get_image(path):
+def get_image_base64(path):
     if path.exists():
-        return base64.b64encode(
-            path.read_bytes()
-        ).decode()
+        return base64.b64encode(path.read_bytes()).decode()
     return None
 
-
-challan_img = get_image(ECHALLAN_LOGO)
+challan_img = get_image_base64(ECHALLAN_LOGO)
 
 # ==========================================
 # CUSTOM CSS
@@ -59,114 +56,170 @@ st.markdown("""
 
 .stApp {
     background-color: #f5faf6;
-    color: #234532;
+    color: #20392a;
 }
+
+.stMainBlockContainer {
+    max-width: 1350px;
+    padding-top: 2rem;
+}
+
+/* Background watermark */
 
 .stApp::before {
     content: "";
     position: fixed;
-    width: 470px;
-    height: 470px;
+    width: 480px;
+    height: 480px;
     top: 52%;
     left: 60%;
     transform: translate(-50%, -50%);
     background-repeat: no-repeat;
     background-position: center;
     background-size: contain;
-    opacity: 0.10;
+    opacity: 0.08;
     pointer-events: none;
     z-index: 0;
 }
 
+/* Main content */
+
 .stMainBlockContainer {
     position: relative;
     z-index: 1;
-    max-width: 1350px;
 }
 
+h1, h2, h3, h4 {
+    color: #145c35 !important;
+}
+
+p, li, label {
+    color: #263d2e;
+}
+
+/* Sidebar */
+
 [data-testid="stSidebar"] {
-    background-color: #e4f2e8;
-    border-right: 1px solid #c4ddca;
+    background-color: #e8f3eb;
+    border-right: 1px solid #c6dccb;
 }
 
 [data-testid="stSidebar"] h1,
 [data-testid="stSidebar"] h2,
-[data-testid="stSidebar"] h3 {
-    color: #145b32 !important;
+[data-testid="stSidebar"] h3,
+[data-testid="stSidebar"] p,
+[data-testid="stSidebar"] label {
+    color: #17472c !important;
 }
 
-[data-testid="stSidebar"] label,
-[data-testid="stSidebar"] p {
-    color: #28543a !important;
-}
-
-h1, h2, h3 {
-    color: #126b39 !important;
-}
-
-p, label {
-    color: #344f3d;
-}
+/* Select boxes */
 
 div[data-baseweb="select"] > div {
-    background-color: white;
-    color: #17452c;
+    background-color: #ffffff !important;
+    color: #173d28 !important;
 }
 
+/* File uploader */
+
 [data-testid="stFileUploader"] {
-    background: white;
-    border: 2px dashed #31945a;
-    border-radius: 14px;
+    background-color: #ffffff;
+    border: 2px dashed #27834b;
+    border-radius: 12px;
     padding: 15px;
 }
 
-div.stButton > button {
-    background-color: #16834b;
-    color: white;
-    border: none;
+/* Buttons */
+
+.stButton > button,
+.stDownloadButton > button {
+    background-color: #147a43 !important;
+    color: #ffffff !important;
+    border: 1px solid #106637 !important;
     border-radius: 9px;
-    height: 45px;
-    font-weight: bold;
+    min-height: 44px;
+    font-weight: 700;
 }
 
-div.stButton > button:hover {
-    background-color: #105f35;
-    color: white;
+.stButton > button:hover,
+.stDownloadButton > button:hover {
+    background-color: #0d5d32 !important;
+    color: #ffffff !important;
 }
 
-.metric-card {
-    background: white;
-    border: 1px solid #d5e8da;
+/* Metrics */
+
+[data-testid="stMetricLabel"],
+[data-testid="stMetricValue"] {
+    color: #17472c !important;
+}
+
+/* Detection cards */
+
+.result-card {
+    background-color: #ffffff;
+    border: 1px solid #cbded0;
+    border-left: 6px solid #27834b;
     border-radius: 12px;
-    padding: 18px;
-    text-align: center;
+    padding: 20px;
+    min-height: 155px;
+    box-shadow: 0 3px 10px rgba(20, 70, 40, 0.07);
 }
+
+.result-card h4 {
+    color: #145c35 !important;
+    font-size: 21px;
+    margin-top: 0;
+    margin-bottom: 15px;
+}
+
+.result-status {
+    color: #145c35 !important;
+    font-size: 17px;
+    font-weight: bold;
+    margin-bottom: 10px;
+}
+
+.result-note {
+    color: #354d3d !important;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+/* Alerts */
+
+[data-testid="stAlert"] {
+    border-radius: 10px;
+}
+
+[data-testid="stAlert"] p {
+    color: #263d2e !important;
+}
+
+/* Footer */
 
 .footer {
     text-align: center;
-    color: #496652;
+    color: #354d3d;
     padding: 25px;
-    border-top: 1px solid #d0e2d5;
-    margin-top: 35px;
+    border-top: 1px solid #cbded0;
+    margin-top: 30px;
 }
 
 </style>
 """, unsafe_allow_html=True)
 
 # ==========================================
-# WATERMARK
+# APPLY WATERMARK
 # ==========================================
 
 if challan_img:
     st.markdown(f"""
-    <style>
-    .stApp::before {{
-        background-image: url(
-            "data:image/png;base64,{challan_img}"
-        );
-    }}
-    </style>
-    """, unsafe_allow_html=True)
+<style>
+.stApp::before {{
+    background-image: url("data:image/png;base64,{challan_img}");
+}}
+</style>
+""", unsafe_allow_html=True)
 
 # ==========================================
 # HEADER
@@ -176,7 +229,7 @@ col1, col2, col3 = st.columns([1, 4, 1])
 
 with col1:
     if UNI_LOGO.exists():
-        st.image(str(UNI_LOGO), width=95)
+        st.image(str(UNI_LOGO), width=100)
     else:
         st.write("University of Narowal")
 
@@ -185,6 +238,7 @@ with col2:
         "<h1 style='text-align:center;'>E-CHALLAN</h1>",
         unsafe_allow_html=True
     )
+
     st.markdown(
         "<p style='text-align:center;'>"
         "SMART TRAFFIC MANAGEMENT SYSTEM"
@@ -194,12 +248,12 @@ with col2:
 
 with col3:
     if ECHALLAN_LOGO.exists():
-        st.image(str(ECHALLAN_LOGO), width=95)
+        st.image(str(ECHALLAN_LOGO), width=100)
 
 st.divider()
 
 # ==========================================
-# SIDEBAR SETTINGS
+# SIDEBAR
 # ==========================================
 
 st.sidebar.title("⚙️ Detection Settings")
@@ -207,11 +261,7 @@ st.sidebar.divider()
 
 detection_type = st.sidebar.selectbox(
     "Select Detection Module",
-    [
-        "Helmet Detection",
-        "Phone Detection",
-        "Both"
-    ]
+    ["Helmet Detection", "Phone Detection", "Both"]
 )
 
 confidence = st.sidebar.slider(
@@ -222,20 +272,20 @@ confidence = st.sidebar.slider(
     step=0.05
 )
 
-st.sidebar.markdown("---")
+st.sidebar.divider()
 
 media_type = st.sidebar.radio(
     "Input Type",
     ["Image", "Video"]
 )
 
-st.sidebar.markdown("---")
+st.sidebar.divider()
 
 st.sidebar.success("UI System Ready")
 
 st.sidebar.caption(
-    "AI model integration will be enabled "
-    "after the detection modules are ready."
+    "Detection models will be connected after "
+    "the team modules are ready."
 )
 
 # ==========================================
@@ -294,19 +344,16 @@ with tab1:
     st.subheader("Upload Traffic Media")
 
     st.write(
-        "Upload a traffic image or video for violation analysis."
+        "Upload a traffic image or video for analysis."
     )
 
     if media_type == "Image":
-
         uploaded_file = st.file_uploader(
             "Choose Traffic Image",
             type=["jpg", "jpeg", "png"],
             key="image_upload"
         )
-
     else:
-
         uploaded_file = st.file_uploader(
             "Choose Traffic Video",
             type=["mp4", "mov", "avi"],
@@ -322,7 +369,6 @@ with tab1:
         col1, col2 = st.columns([3, 2])
 
         with col1:
-
             st.markdown("### Media Preview")
 
             if media_type == "Image":
@@ -334,32 +380,26 @@ with tab1:
                 st.video(file_bytes)
 
         with col2:
-
             st.markdown("### Selected Settings")
 
             st.write("**Detection:**", detection_type)
-
-            st.write(
-                "**Confidence:**",
-                f"{confidence * 100:.0f}%"
-            )
-
+            st.write("**Confidence:**", f"{confidence * 100:.0f}%")
             st.write("**Input Type:**", media_type)
-
-            st.write(
-                "**File Name:**",
-                uploaded_file.name
-            )
+            st.write("**File Name:**", uploaded_file.name)
 
             st.download_button(
                 "⬇️ Download Original Media",
                 data=file_bytes,
                 file_name=uploaded_file.name,
-                mime=uploaded_file.type,
+                mime=uploaded_file.type or "application/octet-stream",
                 use_container_width=True
             )
 
         st.divider()
+
+        # ==================================
+        # SAVE EVIDENCE
+        # ==================================
 
         st.markdown("### Evidence Management")
 
@@ -373,9 +413,7 @@ with tab1:
             )
 
             safe_name = Path(uploaded_file.name).name
-
             save_name = f"{timestamp}_{safe_name}"
-
             save_path = EVIDENCE_DIR / save_name
 
             save_path.write_bytes(file_bytes)
@@ -391,26 +429,70 @@ with tab1:
                 "Path": str(save_path)
             })
 
-            st.success(
-                f"Evidence saved successfully: {save_name}"
-            )
+            st.success("Evidence saved successfully!")
 
         st.divider()
 
+        # ==================================
+        # AI DETECTION RESULTS
+        # ==================================
+
         st.markdown("### AI Detection Results")
 
-        st.info(
-            "AI detection is not connected yet. "
-            "The detection results, bounding boxes and "
-            "annotated media will appear here after "
+        st.caption(
+            "Separate result panels for Helmet and Phone Detection."
+        )
+
+        helmet_status = (
+            "Waiting for model integration"
+            if detection_type in ["Helmet Detection", "Both"]
+            else "Not selected"
+        )
+
+        phone_status = (
+            "Waiting for model integration"
+            if detection_type in ["Phone Detection", "Both"]
+            else "Not selected"
+        )
+
+        result_col1, result_col2 = st.columns(2)
+
+        with result_col1:
+            st.markdown(
+                f"""<div class="result-card">
+<h4>🪖 Helmet Detection</h4>
+<div class="result-status">{helmet_status}</div>
+<div class="result-note">
+Checks whether the rider is wearing a helmet.
+Actual detection will appear after model integration.
+</div>
+</div>""",
+                unsafe_allow_html=True
+            )
+
+        with result_col2:
+            st.markdown(
+                f"""<div class="result-card">
+<h4>📱 Mobile Phone Detection</h4>
+<div class="result-status">{phone_status}</div>
+<div class="result-note">
+Checks whether the rider is using a mobile phone.
+Actual detection will appear after model integration.
+</div>
+</div>""",
+                unsafe_allow_html=True
+            )
+
+        st.warning(
+            "No AI detection has been performed yet. "
+            "These panels show module status only. "
+            "Actual violation results will appear after "
             "the authorized detection functions are integrated."
         )
 
     else:
-
         st.info(
-            "Please select and upload a traffic "
-            "image or video to continue."
+            "Please select and upload a traffic image or video."
         )
 
 # ==========================================
@@ -438,7 +520,7 @@ with tab2:
             hide_index=True
         )
 
-        st.write("### Download Saved Evidence")
+        st.markdown("### Download Saved Evidence")
 
         for index, item in enumerate(
             reversed(st.session_state.history)
@@ -448,8 +530,7 @@ with tab2:
 
             if evidence_path.exists():
 
-                with open(evidence_path, "rb") as file:
-                    evidence_bytes = file.read()
+                evidence_bytes = evidence_path.read_bytes()
 
                 st.download_button(
                     label=f"⬇️ {item['File']}",
@@ -459,10 +540,9 @@ with tab2:
                 )
 
     else:
-
         st.info(
-            "No evidence saved yet. "
-            "Upload media and use Save Uploaded Evidence."
+            "No evidence saved yet. Upload media "
+            "and click Save Uploaded Evidence."
         )
 
 # ==========================================
@@ -475,32 +555,26 @@ with tab3:
 
     st.write(
         "E-Challan is an automated traffic violation "
-        "detection project developed for reviewing "
-        "helmet compliance and mobile phone use."
+        "detection project developed to review helmet "
+        "compliance and mobile phone use."
     )
 
     st.markdown("### Project Modules")
 
     st.markdown("""
-    - **Helmet Detection:** Identifies helmet
-      non-compliance.
-    - **Phone Detection:** Identifies phone use
-      while driving.
-    - **Unified Interface:** Provides media upload,
-      settings and results review.
-    - **Evidence Management:** Saves uploaded
-      evidence for review.
-    """)
+- **Helmet Detection:** Identifies helmet non-compliance.
+- **Phone Detection:** Identifies mobile phone use.
+- **Unified Interface:** Provides media upload and result review.
+- **Evidence Management:** Saves uploaded evidence for review.
+""")
 
     st.markdown("### Development Team")
 
     st.write("**Ayesha Tanveer:** User Interface")
-
     st.write("**Muhammad Farhan Khalid:** Helmet Detection")
-
     st.write("**Laiyba Tariq:** Phone Detection")
 
-    st.markdown("### Technology")
+    st.markdown("### Technologies")
 
     st.write(
         "Python | Streamlit | Computer Vision | YOLO"
@@ -514,10 +588,10 @@ st.divider()
 
 st.markdown("""
 <div class="footer">
-    <b>E-Challan Smart Traffic Management System</b>
-    <br>
-    University of Narowal | Department of Computer Science
-    <br>
-    <small>Academic Project</small>
+<b>E-Challan Smart Traffic Management System</b>
+<br>
+University of Narowal | Department of Computer Science
+<br>
+<small>Academic Project</small>
 </div>
 """, unsafe_allow_html=True)
