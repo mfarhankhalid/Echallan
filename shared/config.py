@@ -1,3 +1,4 @@
+
 import os
 from pathlib import Path
 
@@ -5,8 +6,13 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Paths to models
-HELMET_MODEL_PATH = os.path.join(BASE_DIR, "helmet_detection", "models", "helmet-11s.pt")
-PHONE_MODEL_PATH = os.path.join(BASE_DIR, "phone_detection", "models", "phone_best.pt")
+HELMET_MODEL_PATH = os.path.join(
+    BASE_DIR, "helmet_detection", "models", "best.pt"
+)
+
+PHONE_MODEL_PATH = os.path.join(
+    BASE_DIR, "phone_detection", "models", "yolo11s.pt"
+)
 
 # Folders
 SAMPLES_DIR = os.path.join(BASE_DIR, "data", "samples")

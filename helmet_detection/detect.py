@@ -1,54 +1,84 @@
-import os
+
 import cv2
+from pathlib import Path
 from ultralytics import YOLO
+from shared import config
 
-def show_original_aspect(win_name, frame, max_width=1280):
-    h, w = frame.shape[:2]
-    cv2.namedWindow(win_name, cv2.WINDOW_NORMAL)
-    
-    # Scale down display window proportionally only if larger than screen
-    if w > max_width:
-        scale = max_width / w
-        cv2.resizeWindow(win_name, int(w * scale), int(h * scale))
-    else:
-        cv2.resizeWindow(win_name, w, h)
-        
-    cv2.imshow(win_name, frame)
 
-model = YOLO(r"D:\Echallan\helmet_detection\models\helmet-11s.pt")
-source = r"D:\Echallan\data\samples\output.jpg"
+def detect_helmet(video_path, conf=0.4):
+    """
+    Run helmet detection on a video.
+    Returns frame-wise detections and saves an annotated video.
+    """
 
-image_extensions = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tiff"}
-ext = os.path.splitext(str(source))[1].lower()
+    model = YOLO(str(config.HELMET_MODEL_PATH))
 
-if ext in image_extensions:
-    # --- IMAGE MODE ---
-    results = model.predict(source=source, conf=0.4, save=True)
-    
-    for box in results[0].boxes:
-        label = results[0].names[int(box.cls)]
-        conf = round(float(box.conf), 2)
-        print(f"Detected: {label} ({conf})")
+    video_path = str(video_path)
+    cap = cv2.VideoCapture(video_path)
 
-    annotated_img = results[0].plot()
-    show_original_aspect("Helmet Detection - Image", annotated_img)
-    cv2.waitKey(0)
-    cv2.destroyAllWindows()
+    if not cap.isOpened():
+        raise ValueError(f"Unable to open video: {video_path}")
 
-else:
-    # --- VIDEO / WEBCAM MODE ---
-    results = model.predict(source=source, conf=0.4, save=True, stream=True)
-    
-    for frame_idx, r in enumerate(results):
-        for box in r.boxes:
-            label = r.names[int(box.cls)]
-            conf = round(float(box.conf), 2)
-            print(f"[Frame {frame_idx}] Detected: {label} ({conf})")
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-        annotated_frame = r.plot()
-        show_original_aspect("Helmet Detection - Video", annotated_frame)
-        
-        if cv2.waitKey(1) & 0xFF == ord("q"):
-            break
+    if fps <= 0:
+        fps = 25.0
 
-    cv2.destroyAllWindows()
+    output_dir = Path(config.OUTPUT_DIR)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    output_path = output_dir / f"{Path(video_path).stem}_helmet_annotated.mp4"
+
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    writer = cv2.VideoWriter(
+        str(output_path), fourcc, fps, (width, height)
+    )
+
+    if not writer.isOpened():
+        cap.release()
+        raise ValueError("Unable to create annotated video.")
+
+    detections = []
+    frame_number = 0
+
+    try:
+        while True:
+            success, frame = cap.read()
+
+            if not success:
+                break
+
+            results = model.predict(
+                source=frame,
+                conf=conf,
+                verbose=False
+            )
+
+            result = results[0]
+            annotated_frame = result.plot()
+
+            for box in result.boxes:
+                detections.append({
+                    "frame": frame_number,
+                    "label": result.names[int(box.cls.item())],
+                    "conf": round(float(box.conf.item()), 2),
+                    "box": [
+                        round(float(value), 2)
+                        for value in box.xyxy[0].tolist()
+                    ]
+                })
+
+            writer.write(annotated_frame)
+            frame_number += 1
+
+    finally:
+        cap.release()
+        writer.release()
+
+    return {
+        "detections": detections,
+        "annotated_video": str(output_path),
+        "total_frames": frame_number
+    }

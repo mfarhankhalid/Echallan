@@ -1,48 +1,86 @@
+
 import cv2
+from pathlib import Path
 from ultralytics import YOLO
+from shared import config
 
-model = YOLO(r"D:\Echallan\phone_detection\models\yolo11s.pt")
 
-source_path = r"D:\Echallan\data\samples\test.mp4"  # Works for both images and videos
+def detect_phone(video_path, conf=0.15):
+    """
+    Run phone detection on a video.
+    Returns frame-wise detections and saves an annotated video.
+    """
 
-results = model.predict(
-    source=source_path,
-    classes=[67],
-    conf=0.15,
-    imgsz=1280,
-    save=True,
-    stream=True
-)
+    model = YOLO(str(config.PHONE_MODEL_PATH))
 
-is_image = source_path.lower().endswith((".jpg", ".jpeg", ".png", ".bmp", ".webp"))
+    video_path = str(video_path)
+    cap = cv2.VideoCapture(video_path)
 
-# WINDOW_NORMAL + WINDOW_KEEPRATIO locks the exact original aspect ratio
-cv2.namedWindow("Phone Detection", cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
-window_sized = False
+    if not cap.isOpened():
+        raise ValueError(f"Unable to open video: {video_path}")
 
-for frame_idx, result in enumerate(results):
-    if len(result.boxes) > 0:
-        print(f"Frame {frame_idx}:")
-        print("Confidence:", result.boxes.conf)
-        print("Coordinates:", result.boxes.xyxy)
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-    annotated_frame = result.plot()
+    if fps <= 0:
+        fps = 25.0
 
-    # Automatically scale the window once to fit your screen without cropping or stretching
-    if not window_sized:
-        h, w = annotated_frame.shape[:2]
-        max_w, max_h = 1280, 720  # Maximum window bounds to fit comfortably on a laptop/monitor
-        scale = min(max_w / w, max_h / h, 1.0)  # Never enlarges small images; only shrinks huge ones
-        cv2.resizeWindow("Phone Detection", int(w * scale), int(h * scale))
-        window_sized = True
+    output_dir = Path(config.OUTPUT_DIR)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-    cv2.imshow("Phone Detection", annotated_frame)
+    output_path = output_dir / f"{Path(video_path).stem}_phone_annotated.mp4"
 
-    if is_image:
-        print("Image shown in original aspect ratio. Press any key in the window to close...")
-        cv2.waitKey(0)
-    else:
-        if cv2.waitKey(1) & 0xFF == ord("q"):
-            break
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    writer = cv2.VideoWriter(
+        str(output_path), fourcc, fps, (width, height)
+    )
 
-cv2.destroyAllWindows()
+    if not writer.isOpened():
+        cap.release()
+        raise ValueError("Unable to create annotated video.")
+
+    detections = []
+    frame_number = 0
+
+    try:
+        while True:
+            success, frame = cap.read()
+
+            if not success:
+                break
+
+            results = model.predict(
+                source=frame,
+                classes=[67],
+                conf=conf,
+                imgsz=1280,
+                verbose=False
+            )
+
+            result = results[0]
+            annotated_frame = result.plot()
+
+            for box in result.boxes:
+                detections.append({
+                    "frame": frame_number,
+                    "label": "phone",
+                    "conf": round(float(box.conf.item()), 2),
+                    "box": [
+                        round(float(value), 2)
+                        for value in box.xyxy[0].tolist()
+                    ]
+                })
+
+            writer.write(annotated_frame)
+            frame_number += 1
+
+    finally:
+        cap.release()
+        writer.release()
+
+    return {
+        "detections": detections,
+        "annotated_video": str(output_path),
+        "total_frames": frame_number
+    }
