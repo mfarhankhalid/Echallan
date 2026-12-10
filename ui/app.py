@@ -5,7 +5,6 @@ from datetime import datetime
 import base64
 import textwrap
 import cv2
-import shutil
 
 from helmet_detection.detect import detect_helmet
 from phone_detection.detect import detect_phone
@@ -75,7 +74,7 @@ def render_html(content):
 
 def create_combined_video(video_path, detections, output_path):
     """
-    Combine helmet and phone detections into one annotated video.
+    Draw helmet and phone detections on original video frames.
     """
 
     cap = cv2.VideoCapture(str(video_path))
@@ -102,7 +101,9 @@ def create_combined_video(video_path, detections, output_path):
 
     if not writer.isOpened():
         cap.release()
-        raise ValueError("Unable to create combined annotated video.")
+        raise ValueError(
+            "Unable to create combined annotated video."
+        )
 
     frame_detections = {}
 
@@ -136,7 +137,7 @@ def create_combined_video(video_path, detections, output_path):
                 label = detection["label"]
                 score = detection["conf"]
 
-                if label == "phone":
+                if label.lower() == "phone":
 
                     color = (0, 0, 255)
                     display_label = "Phone"
@@ -876,13 +877,8 @@ elif page == "Detection Workspace":
                 st.write("Input Type:", "Video")
                 st.write("File Name:", uploaded_file.name)
 
-                st.write(
-                    "Helmet confidence: 0.40"
-                )
-
-                st.write(
-                    "Phone confidence: 0.15"
-                )
+                st.write("Helmet confidence: 0.40")
+                st.write("Phone confidence: 0.15")
 
                 st.download_button(
                     "Download Original Video",
@@ -926,9 +922,7 @@ elif page == "Detection Workspace":
 
                         helmet_count = 0
                         phone_count = 0
-
-                        helmet_result = None
-                        phone_result = None
+                        total_frames = 0
 
                         # HELMET DETECTION
 
@@ -941,22 +935,30 @@ elif page == "Detection Workspace":
                                 "Running Helmet Detection..."
                             )
 
-                            helmet_result = detect_helmet(
+                            helmet_frames = detect_helmet(
                                 input_path,
-                                conf=0.4
+                                conf=0.40
                             )
 
-                            helmet_detections = (
-                                helmet_result["detections"]
-                            )
+                            for frame_result in helmet_frames:
 
-                            helmet_count = len(
-                                helmet_detections
-                            )
+                                frame_no = frame_result["frame_index"]
 
-                            all_detections.extend(
-                                helmet_detections
-                            )
+                                total_frames = max(
+                                    total_frames,
+                                    frame_no + 1
+                                )
+
+                                for detection in frame_result["detections"]:
+
+                                    all_detections.append({
+                                        "frame": frame_no,
+                                        "label": detection["label"],
+                                        "conf": detection["confidence"],
+                                        "box": detection["bbox"]
+                                    })
+
+                                    helmet_count += 1
 
                         # PHONE DETECTION
 
@@ -969,82 +971,43 @@ elif page == "Detection Workspace":
                                 "Running Phone Detection..."
                             )
 
-                            phone_result = detect_phone(
+                            phone_frames = detect_phone(
                                 input_path,
                                 conf=0.15
                             )
 
-                            phone_detections = (
-                                phone_result["detections"]
-                            )
+                            for frame_result in phone_frames:
 
-                            phone_count = len(
-                                phone_detections
-                            )
+                                frame_no = frame_result["frame_index"]
 
-                            all_detections.extend(
-                                phone_detections
-                            )
+                                total_frames = max(
+                                    total_frames,
+                                    frame_no + 1
+                                )
 
-                        # OUTPUT VIDEO
+                                for detection in frame_result["detections"]:
 
-                        if detection_type == "Both":
+                                    all_detections.append({
+                                        "frame": frame_no,
+                                        "label": "phone",
+                                        "conf": detection["confidence"],
+                                        "box": detection["bbox"]
+                                    })
 
-                            annotated_path = (
-                                EVIDENCE_DIR
-                                / f"{timestamp}_combined_annotated.mp4"
-                            )
+                                    phone_count += 1
 
-                            create_combined_video(
-                                input_path,
-                                all_detections,
-                                annotated_path
-                            )
+                        # CREATE ANNOTATED VIDEO
 
-                            total_frames = max(
-                                helmet_result["total_frames"],
-                                phone_result["total_frames"]
-                            )
+                        annotated_path = (
+                            EVIDENCE_DIR
+                            / f"{timestamp}_annotated.mp4"
+                        )
 
-                        elif detection_type == "Helmet Detection":
-
-                            source_output = Path(
-                                helmet_result["annotated_video"]
-                            )
-
-                            annotated_path = (
-                                EVIDENCE_DIR
-                                / f"{timestamp}_helmet_annotated.mp4"
-                            )
-
-                            shutil.copy2(
-                                source_output,
-                                annotated_path
-                            )
-
-                            total_frames = (
-                                helmet_result["total_frames"]
-                            )
-
-                        else:
-
-                            source_output = Path(
-                                phone_result["annotated_video"]
-                            )
-
-                            annotated_path = (
-                                EVIDENCE_DIR
-                                / f"{timestamp}_phone_annotated.mp4"
-                            )
-
-                            shutil.copy2(
-                                source_output,
-                                annotated_path
-                            )
-
-                            total_frames = (
-                                phone_result["total_frames"]
-                            )
+                        create_combined_video(
+                            input_path,
+                            all_detections,
+                            annotated_path
+                        )
 
                         # SAVE HISTORY RECORD
 
