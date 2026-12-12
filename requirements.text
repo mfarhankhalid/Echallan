@@ -1,0 +1,8 @@
+ultralytics>=8.3.0
+torch>=2.5.0
+torchvision>=0.20.0
+numpy
+pillow
+opencv-python
+streamlit>=1.40.0
+lap>=0.5.12

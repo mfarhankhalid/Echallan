@@ -1,98 +1,112 @@
-
-from pathlib import Path
-from functools import lru_cache
-
+import os
+import cv2
 from ultralytics import YOLO
+from shared import config
 
-from shared.config import (
-    HELMET_MODEL_PATH,
-    HELMET_CONFIDENCE,
-    IMAGE_SIZE
-)
+# Load the helmet model
+model = YOLO(config.HELMET_MODEL_PATH)
 
+# Load the stock YOLO model for the Rider Check (Motorcycle detection)
+# It will automatically download yolo11s.pt if you don't have it
+rider_check_model = YOLO("yolo11s.pt") 
 
-# ==========================================
-# LOAD HELMET MODEL
-# ==========================================
-
-@lru_cache(maxsize=1)
-def load_helmet_model():
-
-    model_path = Path(HELMET_MODEL_PATH)
-
-    if not model_path.is_file():
-        raise FileNotFoundError(
-            f"Helmet model not found: {model_path}"
-        )
-
-    return YOLO(str(model_path))
-
-
-# ==========================================
-# HELMET DETECTION FUNCTION
-# ==========================================
-
-def detect_helmet(
-    source_path,
-    conf=HELMET_CONFIDENCE,
-    imgsz=IMAGE_SIZE
-):
+def detect_helmet(image_path, conf=config.CONF_THRESHOLD):
     """
-    Detect helmet-related objects in an image or video.
-
-    Returns one dictionary per processed frame.
-
-    Each dictionary contains:
-        source
-        frame_index
-        detections
-        annotated_frame
+    Runs helmet detection on a single image.
+    Only checks for helmets if a motorcycle is detected (Rider Check).
     """
+    if not os.path.exists(image_path):
+        print(f"Error: Could not find image at {image_path}")
+        return []
 
-    source_path = Path(source_path)
+    # 1. RIDER CHECK: Is there a motorcycle in this image?
+    rider_results = rider_check_model.predict(source=image_path, classes=[3], conf=0.4, verbose=False)
+    
+    # If no motorcycle is found, stop and return empty (ignores pedestrians/trains)
+    if len(rider_results[0].boxes) == 0:
+        print("No motorcycle detected. Skipping helmet check.")
+        return []
 
-    if not source_path.is_file():
-        raise FileNotFoundError(
-            f"Input file not found: {source_path}"
-        )
-
-    model = load_helmet_model()
-
+    # 2. HELMET CHECK: Run the helmet model
     results = model.predict(
-        source=str(source_path),
+        source=image_path,
         conf=conf,
-        imgsz=imgsz,
-        save=False,
+        iou=config.IOU_THRESHOLD,
+        save=True,
+        project=config.OUTPUT_DIR,
+        name="helmet_run",
+        exist_ok=True,
+        verbose=False,
         stream=True
     )
 
-    for frame_idx, result in enumerate(results):
+    detections = []
 
-        detections = []
+    for result in results:
+        for box in result.boxes:
+            class_id = int(box.cls[0].item())
+            class_name = result.names[class_id].strip()
+            confidence = round(float(box.conf[0].item()), 2)
+            
+            x1, y1, x2, y2 = box.xyxy[0].tolist()
+            bbox = [round(x1), round(y1), round(x2), round(y2)]
 
-        if result.boxes is not None:
+            detections.append({
+                "label": class_name,
+                "conf": confidence,
+                "box": bbox
+            })
 
-            for box in result.boxes:
+    return detections
 
-                class_id = int(box.cls[0])
+def detect_helmet_video(video_path, conf=config.CONF_THRESHOLD):
+    """
+    Processes video using tracking. Only counts violations if they persist for 5+ frames.
+    """
+    print(f"Processing video: {video_path}")
+    
+        # tracker="bytetrack.yaml" is built into ultralytics
+    results = model.track(
+        source=video_path, 
+        conf=conf, 
+        iou=config.IOU_THRESHOLD, 
+        persist=True, 
+        tracker="bytetrack.yaml",
+        verbose=False,
+        stream=True  # <--- ADD THIS LINE
+    )
 
-                detection = {
-                    "class_id": class_id,
-                    "label": result.names[class_id],
-                    "confidence": round(
-                        float(box.conf[0]), 4
-                    ),
-                    "bbox": [
-                        round(float(value), 2)
-                        for value in box.xyxy[0].tolist()
-                    ]
-                }
+    violation_counts = {}
+    
+    for result in results:
+        if result.boxes.id is None:
+            continue 
+            
+        boxes = result.boxes
+        for i, track_id in enumerate(boxes.id.int().tolist()):
+            class_id = int(boxes.cls[i].item())
+            class_name = result.names[class_id].strip()
+            
+            if "Without" in class_name or "no_helmet" in class_name:
+                violation_counts[track_id] = violation_counts.get(track_id, 0) + 1
+            else:
+                violation_counts[track_id] = 0
 
-                detections.append(detection)
+    # Filter and format for UI
+    final_results = []
+    for tid, count in violation_counts.items():
+        if count >= 5:
+            final_results.append({
+                "track_id": tid,
+                "violation_frames": count,
+                "label": "no_helmet"
+            })
+    
+    print(f"Video processed. Found {len(final_results)} confirmed violations.")
+    return final_results
 
-        yield {
-            "source": str(source_path),
-            "frame_index": frame_idx,
-            "detections": detections,
-            "annotated_frame": result.plot()
-        }
+# Test block
+if __name__ == "__main__":
+    test_file = "data/samples/test.mp4"
+    if os.path.exists(test_file):
+        print(detect_helmet_video(test_file))
